@@ -20,18 +20,39 @@ jobs:
           npm install -D @capacitor/cli playwright
           npx playwright install --with-deps chromium
 
+      - name: Check the app file
+        run: |
+          if [ ! -f www/index.html ]; then echo "ERROR: www/index.html is missing"; find . -name "index.html" -not -path "./node_modules/*"; exit 1; fi
+          wc -c www/index.html
+          tail -n 2 www/index.html
+          grep -c 'data-act="lang"' www/index.html
+
       - name: Test the app screens
         run: |
           sed -i 's#</style>#header{padding-top:var(--safe-area-inset-top,env(safe-area-inset-top))}</style>#' www/index.html
           cat > test.cjs <<'EOF'
           const { chromium } = require('playwright');
           const assert = require('node:assert/strict');
+          const path = require('node:path');
+          const { pathToFileURL } = require('node:url');
           (async () => {
             const browser = await chromium.launch();
             const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
             const errors = [];
             p.on('pageerror', e => errors.push(e.message));
-            await p.goto('file://' + process.cwd() + '/www/index.html');
+            p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+            const url = pathToFileURL(path.join(process.cwd(), 'www', 'index.html')).href;
+            console.log('Opening', url);
+            await p.goto(url);
+            try {
+              await p.waitForSelector('[data-act=lang][data-v=ar]', { timeout: 10000 });
+            } catch (e) {
+              console.error('The app did not show its language buttons.');
+              console.error('Page title:', await p.title());
+              console.error('Page text:', ((await p.textContent('body')) || '').slice(0, 500));
+              console.error('Browser errors:', errors);
+              process.exit(1);
+            }
 
             for (const [lang, dir] of [['ar', 'rtl'], ['fr', 'ltr'], ['en', 'ltr']]) {
               await p.click(`[data-act=lang][data-v=${lang}]`);
