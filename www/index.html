@@ -1,114 +1,261 @@
+
+
+
+
+
+
+
 <!DOCTYPE html>
-name: Build and test Android
-on: [push, workflow_dispatch]
-jobs:
-  android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Install tools
-        run: |
-          npm init -y
-          npm install @capacitor/core @capacitor/android
-          npm install -D @capacitor/cli playwright
-          npx playwright install --with-deps chromium
-
-      - name: Test the app screens
-        run: |
-          sed -i 's#</style>#header{padding-top:var(--safe-area-inset-top,env(safe-area-inset-top))}</style>#' www/index.html
-          cat > test.cjs <<'EOF'
-          const { chromium } = require('playwright');
-          const assert = require('node:assert/strict');
-          (async () => {
-            const browser = await chromium.launch();
-            const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
-            const errors = [];
-            p.on('pageerror', e => errors.push(e.message));
-            await p.goto('file://' + process.cwd() + '/www/index.html');
-
-            for (const [lang, dir] of [['ar', 'rtl'], ['fr', 'ltr'], ['en', 'ltr']]) {
-              await p.click(`[data-act=lang][data-v=${lang}]`);
-              assert.equal(await p.getAttribute('html', 'dir'), dir);
-            }
-            console.log('PASS languages');
-
-            await p.click('[data-act=see]');
-            assert.notEqual(await p.textContent('#e-fa'), '');
-            assert.equal(await p.locator('dialog[open]').count(), 0);
-            console.log('PASS empty form blocked');
-
-            const fill = async () => {
-              await p.selectOption('#fa', 'ks');
-              await p.fill('#fp', 'Green door');
-              await p.selectOption('#ta', 'af');
-              await p.fill('#tp', 'Near the market');
-              await p.fill('#phone', '22123456');
-            };
-            const book = async () => {
-              await p.click('[data-act=see]');
-              await p.click('#sheet [data-act=request][data-v=d2]');
-              const pin = await p.locator('.pin b').first().textContent();
-              assert.match(pin, /^\d{4}$/);
-              const link = await p.locator('[data-wa]').first().getAttribute('href');
-              return { pin, text: new URL(link).searchParams.get('text') };
-            };
-
-            await fill();
-            const ride = await book();
-            assert.ok(ride.text.includes('PIN: ' + ride.pin));
-            for (let i = 0; i < 3; i++) await p.click('[data-act=next]');
-            assert.equal(await p.locator('[data-act=next]').count(), 0);
-            console.log('PASS ride and statuses');
-
-            await p.reload();
-            await p.click('nav [data-v=trips]');
-            assert.equal(await p.locator('.pin').count(), 1);
-            console.log('PASS trip saved');
-
-            await p.click('nav [data-v=go]');
-            await p.click('[data-act=mode][data-v=parcel]');
-            await fill();
-            await p.fill('#rec', '33123456');
-            const parcel = await book();
-            assert.ok(!parcel.text.includes('PIN:'));
-            console.log('PASS parcel PIN hidden from driver');
-
-            await p.click('nav [data-v=drive]');
-            await p.fill('#d-name', 'Test Driver');
-            await p.fill('#d-phone', '44123456');
-            await p.fill('#d-car', 'White Toyota');
-            await p.selectOption('#d-area', 'ks');
-            await p.click('[data-act=add]');
-            assert.equal(await p.locator('[data-act=remove]').count(), 1);
-            console.log('PASS driver registration');
-
-            assert.deepEqual(errors, []);
-            await browser.close();
-          })().catch(e => { console.error(e); process.exit(1); });
-          EOF
-          node test.cjs
-
-      - name: Build the APK
-        run: |
-          echo '{"appId":"mr.elmahatta.app","appName":"El Mahatta","webDir":"www"}' > capacitor.config.json
-          npx cap add android
-          sed -i 's#<application#<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <application#' android/app/src/main/AndroidManifest.xml
-          npx cap sync android
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: el-mahatta-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-             </html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#00532f">
+<title>المحطة · El Mahatta</title>
+<style>
+:root{--ink:#0c1f16;--mute:#46574d;--green:#00532f;--gold:#ffc61a;--line:#b9c4bc;--bg:#eef2ed;--red:#b3141d}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Segoe UI",Tahoma,Roboto,"Noto Sans Arabic","Geeza Pro",Arial,sans-serif;font-size:17px;line-height:1.5;color:var(--ink);background:var(--bg);-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #0a64d6;outline-offset:2px}
+svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.num{direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+header{background:var(--green);color:#fff;position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top)}
+.bar{max-width:560px;margin:auto;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{font-size:23px;font-weight:800;line-height:1.2}
+.brand small{display:block;font-size:14px;font-weight:500}
+.lang{display:flex;border:2px solid #fff;border-radius:10px;overflow:hidden;flex:none}
+.lang button{border:0;background:none;color:#fff;min-width:46px;min-height:44px;padding:0 9px;font-weight:700}
+.lang button[aria-pressed=true]{background:#fff;color:var(--green)}
+.lang button:focus-visible{outline-color:var(--gold);outline-offset:-4px}
+main{max-width:560px;margin:auto;padding:16px 16px calc(105px + env(safe-area-inset-bottom))}
+h1{font-size:25px;line-height:1.3;margin-bottom:12px}
+h2{font-size:20px;line-height:1.3}
+.mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.mode button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;border:2px solid var(--green);background:#fff;border-radius:12px;font-weight:700}
+.mode button[aria-pressed=true]{background:var(--green);color:#fff}
+.card{background:#fff;border:2px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.point{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px;margin-bottom:8px}
+.dot{width:16px;height:16px;border:5px solid var(--green);border-radius:50%;flex:none}
+.dot.to{border-radius:2px;border-color:var(--ink);background:var(--gold)}
+.swap{display:flex;align-items:center;gap:10px;margin:14px 0}
+.swap:before,.swap:after{content:"";flex:1;border-top:2px solid var(--line)}
+.swap button{width:50px;height:50px;border:2px solid var(--ink);border-radius:50%;background:#fff;display:grid;place-items:center}
+.f{margin-bottom:12px}
+.f label{display:block;font-weight:700;margin-bottom:5px}
+input,select{width:100%;min-height:54px;padding:8px 13px;border:2px solid var(--mute);border-radius:10px;background:#fff}
+[aria-invalid=true]{border-color:var(--red)}
+.err{color:var(--red);font-weight:700;font-size:15px}
+.err:empty{display:none}
+.hint{font-size:15px;color:var(--mute)}
+.btn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:54px;padding:8px 16px;border-radius:12px;border:2px solid var(--ink);background:var(--gold);font-weight:800;text-decoration:none;text-align:center;color:var(--ink)}
+.btn.plain{background:#fff}
+.btn.wa{background:#0b6b3a;border-color:#0b6b3a;color:#fff}
+.link{display:block;margin:4px auto 0;border:0;background:none;color:var(--red);font-weight:700;min-height:46px;text-decoration:underline}
+.fare{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:4px;font-weight:700}
+.fare b{font-size:29px}
+.fare+.hint{margin-bottom:14px}
+.row{display:flex;align-items:flex-start;gap:9px;margin:8px 0;overflow-wrap:anywhere}
+.row>span:last-child{min-width:0}
+.row svg{color:var(--green);margin-top:2px}
+.row .dot{margin-top:5px}
+.row a{color:var(--green);font-weight:700}
+.tag{font-size:14px;font-weight:700;background:var(--bg);border-radius:6px;padding:2px 8px}
+.pin{background:var(--gold);border-radius:10px;padding:8px 14px;margin:12px 0}
+.pin div{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.pin b{font-size:33px;letter-spacing:.1em}
+.pin p{font-size:15px}
+.track{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;list-style:none;padding:0;margin:14px 0}
+.track li{border-top:8px solid #d2dad4;padding-top:5px;font-size:14px;line-height:1.3;color:var(--mute);text-align:center}
+.track li.on{border-color:var(--green);color:var(--ink);font-weight:700}
+.stack{display:grid;gap:10px}
+.empty{text-align:center;padding:36px 16px}
+.empty p{margin-bottom:16px}
+nav{position:fixed;bottom:0;inset-inline:0;background:#fff;border-top:2px solid var(--ink);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav>div{max-width:560px;margin:auto;display:grid;grid-template-columns:repeat(3,1fr)}
+nav button{border:0;border-top:5px solid transparent;background:none;min-height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:15px;font-weight:700;color:var(--mute)}
+nav button[aria-current=page]{color:var(--green);border-color:var(--gold)}
+nav button:focus-visible{outline-offset:-4px}
+dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:90vh;border-radius:18px 18px 0 0;color:var(--ink);background:var(--bg);overflow:auto}
+dialog::backdrop{background:rgba(5,20,12,.7)}
+.shead{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:2px solid var(--line)}
+.x{width:48px;height:48px;border:2px solid var(--ink);border-radius:10px;background:#fff;display:grid;place-items:center}
+.sbody{padding:16px}
+#toast{position:fixed;inset-inline:16px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:528px;margin:auto;background:var(--ink);color:#fff;padding:14px;border-radius:12px;font-weight:700;text-align:center;visibility:hidden;z-index:9}
+#toast.show{visibility:visible}
+</style>
+</head>
+<body>
+<header><div class="bar"><div class="brand" id="brand"></div>
+<div class="lang" role="group" aria-label="اللغة / Langue / Language"><button data-act="lang" data-v="ar" lang="ar">عربي</button><button data-act="lang" data-v="fr" lang="fr">FR</button><button data-act="lang" data-v="en" lang="en">EN</button></div></div></header>
+<main id="main"></main>
+<nav><div id="nav"></div></nav>
+<dialog id="sheet" aria-labelledby="stitle"></dialog>
+<div id="toast" role="status"></div>
+<script>
+const ICON={
+car:'<path d="M3 16v-4l3-6h11l4 6v4zM3 12h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+box:'<path d="M12 2.5l9 5v9l-9 5-9-5v-9zM3 7.5l9 5 9-5M12 12.5v9"/>',
+phone:'<path d="M5 3h4l2 5-3 2a13 13 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
+pin:'<path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+list:'<path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6M9 12h6"/>',
+cash:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
+chat:'<path d="M3 21l2-5a9 9 0 1 1 4 4z"/>',
+swap:'<path d="M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4"/>',
+x:'<path d="M5 5l14 14M19 5L5 19"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+const T={
+ar:{brand:'المحطة',tag:'مشاويرك في نواكشوط',go:'اطلب',drive:'للسائقين',trips:'مشاويري',ride:'مشوار',parcel:'توصيل طرد',title:'إلى أين تريد الذهاب؟',titleP:'إلى أين نوصل الطرد؟',from:'من',to:'إلى',area:'الحي',choose:'اختر الحي',place:'المنزل أو أقرب معلم',ph:'مثال: خلف المسجد، باب أخضر',phTo:'وصف المكان أو رابط الخريطة',geo:'استخدم موقعي الحالي',wait:'جارٍ تحديد الموقع…',geoOK:'تمت إضافة موقعك',geoNo:'تعذر تحديد الموقع. اختر الحي واكتب أقرب معلم.',geoFar:'موقعك خارج نواكشوط. اختر الحي يدوياً.',swap:'تبديل المكانين',phone:'رقم هاتفك',rec:'هاتف المستلم',size:'حجم الطرد',env:'ظرف / وثائق',bag:'كيس صغير / أدوية',box:'صندوق عادي',pay:'طريقة الدفع',cash:'نقداً',sender:'نقداً، يدفع المرسل',receiver:'نقداً، يدفع المستلم',wallet:'بنكيلي / محفظة إلكترونية',fare:'السعر التقديري',fareHint:'اتفق مع السائق على السعر النهائي قبل الانطلاق.',see:'اختر سائقاً',drivers:'السائقون المتاحون',near:'الأقرب أولاً حسب الحي',pick:'اختر هذا السائق',demo:'سائق تجريبي',noDrivers:'لا يوجد سائقون متاحون.',saved:'تم حفظ الطلب. أرسله الآن إلى السائق.',eArea:'اختر الحي.',ePlace:'اكتب أقرب معلم.',ePhone:'أدخل 8 أرقام تبدأ بـ 2 أو 3 أو 4.',eName:'اكتب الاسم.',eCar:'اكتب نوع السيارة ولونها.',send:'أرسل الطلب إلى السائق',share:'أرسل الرمز إلى المستلم',pin:'الرمز',pinRide:'اطلب من السائق أن يذكر هذا الرمز قبل الركوب.',pinParcel:'أرسله إلى المستلم فقط. يعطيه للسائق عند الاستلام.',st:['محفوظ','السائق في الطريق','في المشوار','اكتمل'],next:'تحديث إلى:',cancel:'إلغاء الطلب',sure:'اضغط مرة أخرى للتأكيد',cancelled:'حُذف الطلب من هاتفك. أخبر السائق إن كنت قد راسلته.',none:'لا توجد مشاوير بعد.',new:'اطلب مشواراً',map:'افتح الخريطة',ref:'رمز التحويل (اختياري)',driver:'السائق',join:'سجّل كسائق',name:'الاسم',dphone:'رقم واتساب',car:'السيارة واللون',carPh:'مثال: تويوتا أفنسيس بيضاء',where:'أين أنت الآن؟',add:'أنا متاح الآن',added:'أنت الآن في قائمة السائقين.',mine:'سائقون مسجلون على هذا الهاتف',remove:'لم أعد متاحاً',close:'إغلاق',noStore:'تعذر الحفظ على هذا الجهاز.'},
+fr:{brand:'El Mahatta',tag:'Vos courses à Nouakchott',go:'Commander',drive:'Chauffeurs',trips:'Mes courses',ride:'Course',parcel:'Colis',title:'Où allez-vous ?',titleP:'Où livrer le colis ?',from:'Départ',to:'Arrivée',area:'Quartier',choose:'Choisir le quartier',place:'Maison ou repère proche',ph:'Ex. : derrière la mosquée, porte verte',phTo:'Repère ou lien de carte',geo:'Utiliser ma position',wait:'Recherche de la position…',geoOK:'Position ajoutée',geoNo:'Position introuvable. Choisissez le quartier et un repère.',geoFar:'Vous êtes hors de Nouakchott. Choisissez le quartier.',swap:'Inverser les lieux',phone:'Votre téléphone',rec:'Téléphone du destinataire',size:'Taille du colis',env:'Enveloppe / Documents',bag:'Petit sac / Médicaments',box:'Carton standard',pay:'Paiement',cash:'Espèces',sender:"Espèces, payé par l'expéditeur",receiver:'Espèces, payé par le destinataire',wallet:'Bankily / Portefeuille mobile',fare:'Prix estimé',fareHint:'Convenez du prix final avec le chauffeur avant le départ.',see:'Choisir un chauffeur',drivers:'Chauffeurs disponibles',near:'Les plus proches d’abord, selon le quartier',pick:'Choisir ce chauffeur',demo:'Chauffeur fictif',noDrivers:'Aucun chauffeur disponible.',saved:'Demande enregistrée. Envoyez-la au chauffeur.',eArea:'Choisissez le quartier.',ePlace:'Indiquez un repère.',ePhone:'Entrez 8 chiffres commençant par 2, 3 ou 4.',eName:'Indiquez le nom.',eCar:'Indiquez la voiture et sa couleur.',send:'Envoyer au chauffeur',share:'Envoyer le code au destinataire',pin:'Code PIN',pinRide:'Demandez ce code au chauffeur avant de monter.',pinParcel:'À envoyer au destinataire seulement. Il le donne au chauffeur à la remise.',st:['Enregistré','Chauffeur en route','En course','Terminé'],next:'Passer à :',cancel:'Annuler la demande',sure:'Appuyez encore pour confirmer',cancelled:'Demande supprimée ici. Prévenez le chauffeur si vous lui avez écrit.',none:'Aucune course pour le moment.',new:'Commander une course',map:'Ouvrir la carte',ref:'Référence du transfert (facultatif)',driver:'Chauffeur',join:'Devenir chauffeur',name:'Nom',dphone:'Numéro WhatsApp',car:'Voiture et couleur',carPh:'Ex. : Toyota Avensis blanche',where:'Où êtes-vous ?',add:'Je suis disponible',added:'Vous êtes dans la liste des chauffeurs.',mine:'Chauffeurs inscrits sur ce téléphone',remove:'Je ne suis plus disponible',close:'Fermer',noStore:'Enregistrement impossible sur cet appareil.'},
+en:{brand:'El Mahatta',tag:'Rides around Nouakchott',go:'Request',drive:'Drivers',trips:'My trips',ride:'Ride',parcel:'Parcel',title:'Where to?',titleP:'Where is the parcel going?',from:'From',to:'To',area:'Area',choose:'Choose an area',place:'Home or nearby landmark',ph:'e.g. behind the mosque, green door',phTo:'Landmark or map link',geo:'Use my location',wait:'Finding your location…',geoOK:'Location added',geoNo:'Location not found. Choose an area and add a landmark.',geoFar:'You are outside Nouakchott. Choose the area yourself.',swap:'Swap places',phone:'Your phone',rec:"Receiver's phone",size:'Parcel size',env:'Envelope / Documents',bag:'Small Bag / Medicine',box:'Standard Box',pay:'Payment',cash:'Cash',sender:'Cash, sender pays',receiver:'Cash, receiver pays',wallet:'Bankily / Mobile Wallet',fare:'Estimated fare',fareHint:'Agree the final price with the driver before setting off.',see:'Choose a driver',drivers:'Available drivers',near:'Nearest first, by area',pick:'Choose this driver',demo:'Demo driver',noDrivers:'No drivers available.',saved:'Request saved. Now send it to the driver.',eArea:'Choose an area.',ePlace:'Add a landmark.',ePhone:'Enter 8 digits starting with 2, 3 or 4.',eName:'Enter the name.',eCar:'Enter the car and its colour.',send:'Send request to driver',share:'Send PIN to receiver',pin:'PIN',pinRide:'Ask the driver for this PIN before you get in.',pinParcel:'Send to the receiver only. They give it to the driver at handoff.',st:['Saved','Driver coming','On trip','Completed'],next:'Update to:',cancel:'Cancel request',sure:'Tap again to confirm',cancelled:'Removed from this phone. Tell the driver if you already messaged them.',none:'No trips yet.',new:'Request a ride',map:'Open map',ref:'Transfer reference (optional)',driver:'Driver',join:'Drive with us',name:'Name',dphone:'WhatsApp number',car:'Car and colour',carPh:'e.g. white Toyota Avensis',where:'Where are you now?',add:"I'm available",added:'You are now in the driver list.',mine:'Drivers registered on this phone',remove:"I'm no longer available",close:'Close',noStore:'Could not save on this device.'}};
+// EDIT HERE: fares in MRU (placeholders)
+const FARE={base:50,perKm:10,min:70};
+// Approximate area centres, used only to estimate fares and sort drivers
+const AREAS={
+tz:{ar:'تفرغ زينة',fr:'Tevragh-Zeina',p:[18.105,-15.99]},
+ks:{ar:'لكصر',fr:'Ksar',p:[18.105,-15.957]},
+te:{ar:'تيارت',fr:'Teyarett',p:[18.13,-15.94]},
+se:{ar:'السبخة',fr:'Sebkha',p:[18.073,-15.99]},
+em:{ar:'الميناء',fr:'El Mina',p:[18.058,-15.977]},
+af:{ar:'عرفات',fr:'Arafat',p:[18.047,-15.95]},
+dn:{ar:'دار النعيم',fr:'Dar Naim',p:[18.118,-15.918]},
+to:{ar:'توجنين',fr:'Toujounine',p:[18.07,-15.905]},
+ri:{ar:'الرياض',fr:'Riyad',p:[18.01,-15.95]}};
+// EDIT HERE: demo drivers. Replace with real drivers: remove demo:true and add phone:'8 digits'
+const DEMO=[
+{id:'d1',name:'Mohamed',car:'Toyota Avensis',area:'tz',demo:true},
+{id:'d2',name:'Oumar',car:'Mercedes 190',area:'ks',demo:true},
+{id:'d3',name:'Sidi',car:'Toyota Corolla',area:'af',demo:true},
+{id:'d4',name:'Mamadou',car:'Renault Logan',area:'to',demo:true}];
+const $=s=>document.querySelector(s);
+let storeOK=true;
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('mahatta_city_'+k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem('mahatta_city_'+k,JSON.stringify(v))}catch{storeOK=false}};
+let lang=load('lang','ar'),mine=load('drivers',[]),trips=load('trips',[]),tab='go',timer,armed=null,geoReq=0;
+let S={mode:'ride',fa:'',fp:'',ta:'',tp:'',geo:null,phone:load('phone',''),rec:'',size:'bag',pay:'cash'};
+let D={name:'',phone:'',car:'',area:''};
+const t=k=>T[lang][k],A=k=>AREAS[k][lang]||AREAS[k].fr;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const phoneOf=s=>{const d=String(s).replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/[۰-۹]/g,c=>c.charCodeAt(0)-1776).replace(/\D/g,'').replace(/^(00)?222(?=\d{8}$)/,'');return /^[234]\d{7}$/.test(d)?d:''};
+const showP=p=>'+222 '+p.replace(/(..)(?=.)/g,'$1 ');
+const km=(a,b)=>{const r=Math.PI/180,x=(b[1]-a[1])*r*Math.cos((a[0]+b[0])/2*r),y=(b[0]-a[0])*r;return Math.hypot(x,y)*6371};
+const origin=()=>S.geo||AREAS[S.fa].p;
+const fare=()=>{if(!S.fa||!S.ta)return null;const d=Math.max(2,km(origin(),AREAS[S.ta].p)*1.3);return Math.max(FARE.min,Math.round((FARE.base+d*FARE.perKm)/10)*10)};
+const money=n=>`<span class="num">${n===null?'—':n+' MRU'}</span>`;
+const mapG=g=>`https://www.google.com/maps/search/?api=1&query=${g[0]},${g[1]}`;
+const mapIn=s=>(s.match(/https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.|maps\.)?google\.com\/maps)\S*/)||[])[0];
+const mapA=u=>u?`<br><a href="${esc(u)}" target="_blank" rel="noopener">${t('map')}</a>`:'';
+function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>e.classList.remove('show'),4000)}
+const field=(id,l,v,o='')=>`<div class="f"><label for="${id}">${l}</label><input id="${id}" value="${esc(v)}" maxlength="300" aria-describedby="e-${id}" ${o}><p class="err" id="e-${id}"></p></div>`;
+const select=(id,l,items,v)=>`<div class="f"><label for="${id}">${l}</label><select id="${id}" aria-describedby="e-${id}">${items.map(([k,n])=>`<option value="${k}" ${k===v?'selected':''}>${n}</option>`).join('')}</select><p class="err" id="e-${id}"></p></div>`;
+const areas=()=>[['',t('choose')],...Object.keys(AREAS).map(k=>[k,A(k)])];
+const TEL='type="tel" inputmode="tel" dir="ltr" placeholder="4X XX XX XX"';
+function check(r){let f;for(const[id,ok,m]of r){const e=$('#'+id);e.setAttribute('aria-invalid',!ok);$('#e-'+id).textContent=ok?'':m;if(!ok&&!f)f=e}if(f)f.focus();return !f}
+function render(){
+ document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';
+ $('#brand').innerHTML=t('brand')+`<small>${t('tag')}</small>`;
+ document.querySelectorAll('.lang button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===lang));
+ $('#nav').innerHTML=[['go','car'],['trips','list'],['drive','user']].map(([k,i])=>`<button data-act="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${ic(i)}${t(k)}</button>`).join('');
+ $('#main').innerHTML={go:vGo,trips:vTrips,drive:vDrive}[tab]();
+}
+function vGo(){
+ const p=S.mode==='parcel',pays=p?['sender','receiver','wallet']:['cash','wallet'];
+ return `<div class="mode">${[['ride','car'],['parcel','box']].map(([k,i])=>`<button data-act="mode" data-v="${k}" aria-pressed="${S.mode===k}">${ic(i)}${t(k)}</button>`).join('')}</div>
+ <h1>${t(p?'titleP':'title')}</h1><section class="card">
+ <div class="point"><i class="dot"></i>${t('from')}</div>
+ <button class="btn plain" data-act="geo" style="margin-bottom:12px">${ic('pin')}<span id="geoText">${t(S.geo?'geoOK':'geo')}</span></button>
+ ${select('fa',t('area'),areas(),S.fa)}${field('fp',t('place'),S.fp,`placeholder="${t('ph')}"`)}
+ <div class="swap"><button data-act="swap" aria-label="${t('swap')}">${ic('swap')}</button></div>
+ <div class="point"><i class="dot to"></i>${t('to')}</div>
+ ${select('ta',t('area'),areas(),S.ta)}${field('tp',t('place'),S.tp,`placeholder="${t('phTo')}"`)}</section>
+ <section class="card">${field('phone',t('phone'),S.phone,TEL+' autocomplete="tel"')}
+ ${p?field('rec',t('rec'),S.rec,TEL)+select('size',t('size'),['env','bag','box'].map(k=>[k,t(k)]),S.size):''}
+ ${select('pay',t('pay'),pays.map(k=>[k,t(k)]),S.pay)}
+ <div class="fare"><span>${t('fare')}</span><b id="fare">${money(fare())}</b></div><p class="hint">${t('fareHint')}</p>
+ <button class="btn" data-act="see">${ic('car')}${t('see')}</button></section>`;
+}
+function openDrivers(){
+ const r=[['fa',S.fa,t('eArea')],['fp',S.geo||S.fp.trim(),t('ePlace')],['ta',S.ta,t('eArea')],['tp',S.tp.trim(),t('ePlace')],['phone',phoneOf(S.phone),t('ePhone')]];
+ if(S.mode==='parcel')r.push(['rec',phoneOf(S.rec),t('ePhone')]);
+ if(!check(r))return;
+ save('phone',S.phone);
+ const all=[...mine,...DEMO].sort((a,b)=>km(origin(),AREAS[a.area].p)-km(origin(),AREAS[b.area].p));
+ $('#sheet').innerHTML=`<div class="shead"><div><h2 id="stitle">${t('drivers')}</h2><span class="hint">${t('near')}</span></div><button class="x" data-act="close" aria-label="${t('close')}">${ic('x')}</button></div><div class="sbody">${all.map(d=>`<article class="card"><h2><bdi>${esc(d.name)}</bdi> ${d.demo?`<span class="tag">${t('demo')}</span>`:''}</h2><div class="row">${ic('car')}<span>${esc(d.car)}</span></div><div class="row">${ic('pin')}<span>${A(d.area)}</span></div><button class="btn" data-act="request" data-v="${d.id}">${t('pick')} · ${money(fare())}</button></article>`).join('')||`<p>${t('noDrivers')}</p>`}</div>`;
+ $('#sheet').showModal();
+}
+function request(id){
+ const d=[...mine,...DEMO].find(x=>x.id===id);if(!d)return;
+ trips.unshift({...S,id:Date.now().toString(36),phone:phoneOf(S.phone),rec:phoneOf(S.rec),driver:d,fare:fare(),pin:String(1000+Math.floor(Math.random()*9000)),status:0,ref:''});
+ save('trips',trips);S={...S,ta:'',tp:'',rec:''};
+ $('#sheet').close();show('trips');toast(t(storeOK?'saved':'noStore'));
+}
+function message(b){
+ return [`*${t('brand')}* | ${t(b.mode)}${b.mode==='parcel'?': '+t(b.size):''}`,
+ `${t('from')}: ${A(b.fa)}${b.fp?', '+b.fp:''}`,b.geo&&mapG(b.geo),`${t('to')}: ${A(b.ta)}, ${b.tp}`,
+ `${t('fare')}: ${b.fare} MRU`,`${t('pay')}: ${t(b.pay)}`,b.ref&&`${t('ref')}: ${b.ref}`,
+ `${lang==='ar'?'هاتف الزبون':lang==='fr'?'Téléphone client':'Customer phone'}: ${showP(b.phone)}`,b.mode==='parcel'?`${t('rec')}: ${showP(b.rec)}`:`${t('pin')}: ${b.pin}`].filter(Boolean).join('\n');
+}
+const wa=(p,m)=>`https://wa.me/${p?'222'+p:''}?text=${encodeURIComponent(m)}`;
+function vTrips(){
+ return `<h1>${t('trips')}</h1>`+(trips.map(b=>{const p=b.mode==='parcel',d=b.driver;return `<article class="card"><h2>${t(b.mode)}${p?': '+t(b.size):''}</h2>
+ <div class="row"><i class="dot"></i><span><b>${A(b.fa)}</b>${b.fp?'<br>'+esc(b.fp):''}${mapA(b.geo?mapG(b.geo):mapIn(b.fp))}</span></div>
+ <div class="row"><i class="dot to"></i><span><b>${A(b.ta)}</b><br>${esc(b.tp)}${mapA(mapIn(b.tp))}</span></div>
+ <div class="row">${ic('cash')}<span>${money(b.fare)} · ${t(b.pay)}</span></div>
+ <div class="row">${ic('user')}<span>${t('driver')}: <bdi>${esc(d.name)}</bdi>, ${esc(d.car)} ${d.demo?`<span class="tag">${t('demo')}</span>`:`<br><a class="num" href="tel:+222${d.phone}">${showP(d.phone)}</a>`}</span></div>
+ <div class="pin"><div><span>${t('pin')}</span><b class="num">${b.pin}</b></div><p>${t(p?'pinParcel':'pinRide')}</p></div>
+ ${b.pay==='wallet'?`<div class="f"><label for="r-${b.id}">${t('ref')}</label><input id="r-${b.id}" data-ref="${b.id}" value="${esc(b.ref)}" maxlength="60"></div>`:''}
+ <ol class="track">${t('st').map((s,i)=>`<li class="${i<=b.status?'on':''}" ${i===b.status?'aria-current="step"':''}>${s}</li>`).join('')}</ol>
+ <div class="stack">${b.status<3?`<a class="btn wa" data-wa="${b.id}" href="${esc(wa(d.phone,message(b)))}" target="_blank" rel="noopener">${ic('chat')}${t('send')}</a>${p?`<a class="btn plain" href="${esc(wa(b.rec,`${t('brand')}\n${t('pin')}: ${b.pin}\n${t('driver')}: ${d.name}, ${d.car}`))}" target="_blank" rel="noopener">${ic('box')}${t('share')}</a>`:''}<button class="btn plain" data-act="next" data-v="${b.id}">${t('next')} ${t('st')[b.status+1]}</button>`:''}</div>
+ ${b.status<2?`<button class="link" data-act="cancel" data-v="${b.id}">${t('cancel')}</button>`:''}</article>`}).join('')||`<div class="empty"><p>${t('none')}</p><button class="btn" data-act="tab" data-v="go">${t('new')}</button></div>`);
+}
+function vDrive(){
+ return `<h1>${t('join')}</h1><section class="card">${field('d-name',t('name'),D.name,'autocomplete="name"')}${field('d-phone',t('dphone'),D.phone,TEL)}${field('d-car',t('car'),D.car,`placeholder="${t('carPh')}"`)}${select('d-area',t('where'),areas(),D.area)}<button class="btn" data-act="add">${t('add')}</button></section>`+
+ (mine.length?`<h1>${t('mine')}</h1>`+mine.map(d=>`<article class="card"><h2>${esc(d.name)}</h2><div class="row">${ic('car')}<span>${esc(d.car)} · ${A(d.area)}</span></div><button class="btn plain" data-act="remove" data-v="${d.id}">${t('remove')}</button></article>`).join(''):'');
+}
+function addDriver(){
+ const p=phoneOf(D.phone);
+ if(!check([['d-name',D.name.trim(),t('eName')],['d-phone',p,t('ePhone')],['d-car',D.car.trim(),t('eCar')],['d-area',D.area,t('eArea')]]))return;
+ mine=mine.filter(d=>d.phone!==p);mine.unshift({id:'m'+Date.now(),name:D.name.trim(),phone:p,car:D.car.trim(),area:D.area});
+ save('drivers',mine);D={name:'',phone:'',car:'',area:''};render();toast(t(storeOK?'added':'noStore'));
+}
+function locate(){
+ if(!navigator.geolocation)return toast(t('geoNo'));
+ const n=++geoReq;$('#geoText').textContent=t('wait');
+ navigator.geolocation.getCurrentPosition(r=>{
+  if(n!==geoReq)return;
+  const g=[+r.coords.latitude.toFixed(6),+r.coords.longitude.toFixed(6)];
+  const k=Object.keys(AREAS).sort((a,b)=>km(g,AREAS[a].p)-km(g,AREAS[b].p))[0];
+  const far=km(g,AREAS[k].p)>12;
+  if(!far){S.geo=g;S.fa=k}
+  if(tab==='go')render();toast(t(far?'geoFar':'geoOK'));
+ },()=>{if(n!==geoReq)return;if(tab==='go')render();toast(t('geoNo'))},{enableHighAccuracy:true,timeout:15000});
+}
+function show(v){tab=v;armed=null;render();scrollTo(0,0)}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;const v=b.dataset.v;
+ switch(b.dataset.act){
+ case 'lang':lang=v;armed=null;save('lang',v);render();break;
+ case 'tab':show(v);break;
+ case 'mode':S.mode=v;S.pay=v==='ride'?'cash':'sender';render();break;
+ case 'geo':locate();break;
+ case 'swap':{geoReq++;const link=S.geo?mapG(S.geo):'';const old=[S.fa,[S.fp,link].filter(Boolean).join(' ')];S.fa=S.ta;S.fp=S.tp;[S.ta,S.tp]=old;S.geo=null;render();break}
+ case 'see':openDrivers();break;
+ case 'close':$('#sheet').close();break;
+ case 'request':request(v);break;
+ case 'add':addDriver();break;
+ case 'remove':mine=mine.filter(d=>d.id!==v);save('drivers',mine);render();break;
+ case 'next':{const x=trips.find(a=>a.id===v);if(x&&x.status<3)x.status++;save('trips',trips);render();break}
+ case 'cancel':if(armed===v){trips=trips.filter(a=>a.id!==v);save('trips',trips);armed=null;render();toast(t('cancelled'))}else{armed=v;b.textContent=t('sure');setTimeout(()=>{if(armed===v){armed=null;if(b.isConnected)b.textContent=t('cancel')}},4000)}break;
+ }});
+document.addEventListener('input',e=>{
+ const el=e.target;
+ if(el.dataset.ref){const x=trips.find(a=>a.id===el.dataset.ref);x.ref=el.value.trim();save('trips',trips);document.querySelector(`[data-wa="${x.id}"]`)?.setAttribute('href',wa(x.driver.phone,message(x)));return}
+ if(el.id.startsWith('d-'))D[el.id.slice(2)]=el.value;
+ else if(el.id in S){S[el.id]=el.value;if(el.id==='fa'){geoReq++;S.geo=null;$('#geoText').textContent=t('geo')}if($('#fare'))$('#fare').innerHTML=money(fare())}
+});
+render();
+</script>
+</body>
+</html>
