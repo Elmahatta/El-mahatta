@@ -1,0 +1,112 @@
+name: Build and test Android
+on: [push, workflow_dispatch]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install tools
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/android
+          npm install -D @capacitor/cli playwright
+          npx playwright install --with-deps chromium
+
+      - name: Test the app screens
+        run: |
+          sed -i 's#</style>#header{padding-top:var(--safe-area-inset-top,env(safe-area-inset-top))}</style>#' www/index.html
+          cat > test.cjs <<'EOF'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          (async () => {
+            const browser = await chromium.launch();
+            const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
+            const errors = [];
+            p.on('pageerror', e => errors.push(e.message));
+            await p.goto('file://' + process.cwd() + '/www/index.html');
+
+            for (const [lang, dir] of [['ar', 'rtl'], ['fr', 'ltr'], ['en', 'ltr']]) {
+              await p.click(`[data-act=lang][data-v=${lang}]`);
+              assert.equal(await p.getAttribute('html', 'dir'), dir);
+            }
+            console.log('PASS languages');
+
+            await p.click('[data-act=see]');
+            assert.notEqual(await p.textContent('#e-fa'), '');
+            assert.equal(await p.locator('dialog[open]').count(), 0);
+            console.log('PASS empty form blocked');
+
+            const fill = async () => {
+              await p.selectOption('#fa', 'ks');
+              await p.fill('#fp', 'Green door');
+              await p.selectOption('#ta', 'af');
+              await p.fill('#tp', 'Near the market');
+              await p.fill('#phone', '22123456');
+            };
+            const book = async () => {
+              await p.click('[data-act=see]');
+              await p.click('#sheet [data-act=request][data-v=d2]');
+              const pin = await p.locator('.pin b').first().textContent();
+              assert.match(pin, /^\d{4}$/);
+              const link = await p.locator('[data-wa]').first().getAttribute('href');
+              return { pin, text: new URL(link).searchParams.get('text') };
+            };
+
+            await fill();
+            const ride = await book();
+            assert.ok(ride.text.includes('PIN: ' + ride.pin));
+            for (let i = 0; i < 3; i++) await p.click('[data-act=next]');
+            assert.equal(await p.locator('[data-act=next]').count(), 0);
+            console.log('PASS ride and statuses');
+
+            await p.reload();
+            await p.click('nav [data-v=trips]');
+            assert.equal(await p.locator('.pin').count(), 1);
+            console.log('PASS trip saved');
+
+            await p.click('nav [data-v=go]');
+            await p.click('[data-act=mode][data-v=parcel]');
+            await fill();
+            await p.fill('#rec', '33123456');
+            const parcel = await book();
+            assert.ok(!parcel.text.includes('PIN:'));
+            console.log('PASS parcel PIN hidden from driver');
+
+            await p.click('nav [data-v=drive]');
+            await p.fill('#d-name', 'Test Driver');
+            await p.fill('#d-phone', '44123456');
+            await p.fill('#d-car', 'White Toyota');
+            await p.selectOption('#d-area', 'ks');
+            await p.click('[data-act=add]');
+            assert.equal(await p.locator('[data-act=remove]').count(), 1);
+            console.log('PASS driver registration');
+
+            assert.deepEqual(errors, []);
+            await browser.close();
+          })().catch(e => { console.error(e); process.exit(1); });
+          EOF
+          node test.cjs
+
+      - name: Build the APK
+        run: |
+          echo '{"appId":"mr.elmahatta.app","appName":"El Mahatta","webDir":"www"}' > capacitor.config.json
+          npx cap add android
+          sed -i 's#<application#<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <application#' android/app/src/main/AndroidManifest.xml
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: el-mahatta-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
